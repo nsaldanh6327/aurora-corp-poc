@@ -36,7 +36,7 @@ retry() {
 ### vpn must install first: iseposture's pre-install check requires it
 ### ----------------------------------------------------------------------------
 
-POSTURE_REPO="https://github.com"
+POSTURE_REPO="https://github.com/nsaldanh6327/aurora-corp-poc"
 POSTURE_TAG="posture-5.1.20.333"
 POSTURE_PATH="$(curl -fsSL --retry 3 --retry-delay 30 "$POSTURE_REPO/releases/expanded_assets/$POSTURE_TAG" \
     | grep -o "href=\"/nsaldanh6327/aurora-corp-poc/releases/download/$POSTURE_TAG/[^\"]*\.rpm\"" \
@@ -118,8 +118,8 @@ mkdir -p /usr/lib/tmpfiles.d
 ### Must come after the /opt move section (creates /usr/lib/opt/.cisco)
 ### ----------------------------------------------------------------------------
 
-DIGICERT_CS_CA_URL="https://digicert.com"
-DIGICERT_ROOT_G4_URL="https://digicert.com"
+DIGICERT_CS_CA_URL="https://cacerts.digicert.com/DigiCertTrustedG4CodeSigningRSA4096SHA3842021CA1.crt"
+DIGICERT_ROOT_G4_URL="https://cacerts.digicert.com/DigiCertTrustedRootG4.crt"
 
 CISCO_CA_DIR=/usr/lib/opt/.cisco/certificates/ca
 mkdir -p "$CISCO_CA_DIR" /etc/pki/ca-trust/source/anchors
