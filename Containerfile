@@ -5,13 +5,13 @@ COPY rpms /rpms
 
 FROM ghcr.io/ublue-os/aurora-dx:stable
 
-RUN mkdir -p /etc/opt/edge/policies/managed
-COPY m365_pwas.json /etc/opt/edge/policies/managed/m365_pwas.json
+##RUN mkdir -p /etc/opt/edge/policies/managed
+##COPY m365_pwas.json /etc/opt/edge/policies/managed/m365_pwas.json
 
-RUN mkdir -p /usr/share/edge-policy
-COPY m365_pwas.json /usr/share/edge-policy/m365_pwas.json
-COPY edge-policy.service /usr/lib/systemd/system/edge-policy.service
-RUN systemctl enable edge-policy.service
+##RUN mkdir -p /usr/share/edge-policy
+##COPY m365_pwas.json /usr/share/edge-policy/m365_pwas.json
+##COPY edge-policy.service /usr/lib/systemd/system/edge-policy.service
+##RUN systemctl enable edge-policy.service
 
 COPY system_files/usr/libexec/rexel-set-icons.sh /usr/libexec/rexel-set-icons.sh
 COPY system_files/usr/lib/systemd/user/rexel-icons.service /usr/lib/systemd/user/rexel-icons.service
