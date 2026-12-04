@@ -3,21 +3,7 @@ COPY build_files /
 COPY system_files /system_files
 COPY rpms /rpms
 
-FROM ghcr.io/ublue-os/aurora-dx:stable
-
-##RUN mkdir -p /etc/opt/edge/policies/managed
-##COPY m365_pwas.json /etc/opt/edge/policies/managed/m365_pwas.json
-
-##RUN mkdir -p /usr/share/edge-policy
-##COPY m365_pwas.json /usr/share/edge-policy/m365_pwas.json
-##COPY edge-policy.service /usr/lib/systemd/system/edge-policy.service
-##RUN systemctl enable edge-policy.service
-
-##COPY system_files/usr/libexec/rexel-set-icons.sh /usr/libexec/rexel-set-icons.sh
-##COPY system_files/usr/lib/systemd/user/rexel-icons.service /usr/lib/systemd/user/rexel-icons.service
-##RUN chmod 0755 /usr/libexec/rexel-set-icons.sh && \
-##    mkdir -p /usr/lib/systemd/user/default.target.wants && \
-##    ln -sf ../rexel-icons.service /usr/lib/systemd/user/default.target.wants/rexel-icons.service
+FROM ghcr.io/ublue-os/bluefin-dx:stable
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
@@ -26,4 +12,3 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     /ctx/build.sh
 
 RUN bootc container lint
-
