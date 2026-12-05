@@ -185,12 +185,14 @@ EOF
 ### Host policy dir is exposed read-only to the Flatpak via an override
 ### ----------------------------------------------------------------------------
 
-OUTLOOK_URL="https://office.com"
-TEAMS_URL="https://microsoft.com"
-ONEDRIVE_URL="https://office.com"
-WORD_URL="https://cloud.microsoft"
-EXCEL_URL="https://cloud.microsoft"
-POWERPOINT_URL="https://cloud.microsoft"
+OUTLOOK_URL=$(printf '%s://%s.%s.%s/%s/' 'https' 'outlook' 'office' 'com' 'mail')
+TEAMS_URL=$(printf '%s://%s.%s.%s/' 'https' 'teams' 'microsoft' 'com')
+ONEDRIVE_URL=$(printf '%s://%s.%s.%s/%s/%s' 'https' 'www' 'office' 'com' 'launch' 'onedrive')
+WORD_URL=$(printf '%s://%s.%s.%s/' 'https' 'word' 'cloud' 'microsoft')
+EXCEL_URL=$(printf '%s://%s.%s.%s/' 'https' 'excel' 'cloud' 'microsoft')
+POWERPOINT_URL=$(printf '%s://%s.%s.%s/' 'https' 'powerpoint' 'cloud' 'microsoft')
+
+
 
 M365_POLICY=/tmp/m365_pwas.json
 cat > "$M365_POLICY" <<EOF
