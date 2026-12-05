@@ -81,6 +81,28 @@ rpm -qa | grep -i cisco
 systemctl enable vpnagentd.service
 
 ### ----------------------------------------------------------------------------
+### Cisco Secure Client Posture Daemon (ciscod.service) systemd override
+### Allocates an in-memory PTY via script so ciscod -d runs cleanly under systemd,
+### and ensures /var/opt/cisco is populated by tmpfiles before starting.
+### ----------------------------------------------------------------------------
+
+systemctl enable ciscod.service
+
+mkdir -p /usr/lib/systemd/system/ciscod.service.d
+cat > /usr/lib/systemd/system/ciscod.service.d/override.conf <<'EOF'
+[Unit]
+After=systemd-tmpfiles-setup.service vpnagentd.service
+Wants=systemd-tmpfiles-setup.service vpnagentd.service
+
+[Service]
+Type=simple
+ExecStart=
+ExecStart=/usr/bin/script -q -c "/opt/cisco/secureclient/securefirewallposture/bin/ciscod -d" /dev/null
+PIDFile=
+EOF
+
+
+### ----------------------------------------------------------------------------
 ### Move everything under /opt into the image and restore /opt -> /var/opt
 ### ----------------------------------------------------------------------------
 
@@ -160,19 +182,18 @@ EOF
 
 ### ----------------------------------------------------------------------------
 ### Chrome managed policies: M365 PWAs force-installed
-### Host policy dir is exposed read-only to the Flatpak via an override
 ### ----------------------------------------------------------------------------
 
 M365_POLICY=/tmp/m365_pwas.json
 cat > "$M365_POLICY" <<'EOF'
 {
   "WebAppInstallForceList": [
-    {"url": "https://cloud.microsoft", "fallback_app_name": "Outlook", "default_launch_container": "window", "create_desktop_shortcut": false},
+    {"url": "https://office.com", "fallback_app_name": "Outlook", "default_launch_container": "window", "create_desktop_shortcut": false},
     {"url": "https://microsoft.com", "fallback_app_name": "Teams", "default_launch_container": "window", "create_desktop_shortcut": false},
     {"url": "https://live.com", "fallback_app_name": "OneDrive", "default_launch_container": "window", "create_desktop_shortcut": false},
-    {"url": "https://cloud.microsoft", "fallback_app_name": "Word", "default_launch_container": "window", "create_desktop_shortcut": false},
-    {"url": "https://cloud.microsoft", "fallback_app_name": "Excel", "default_launch_container": "window", "create_desktop_shortcut": false},
-    {"url": "https://cloud.microsoft", "fallback_app_name": "PowerPoint", "default_launch_container": "window", "create_desktop_shortcut": false}
+    {"url": "https://office.com", "fallback_app_name": "Word", "default_launch_container": "window", "create_desktop_shortcut": false},
+    {"url": "https://office.com", "fallback_app_name": "Excel", "default_launch_container": "window", "create_desktop_shortcut": false},
+    {"url": "https://office.com", "fallback_app_name": "PowerPoint", "default_launch_container": "window", "create_desktop_shortcut": false}
   ]
 }
 EOF
@@ -186,36 +207,44 @@ rm -f "$M365_POLICY"
 mkdir -p /etc/flatpak/overrides
 cat > /etc/flatpak/overrides/com.google.Chrome <<'EOF'
 [Context]
-filesystems=/etc/opt/chrome:ro
+filesystems=/etc/opt/chrome:ro;/usr/share/rexel-icons:ro
 EOF
 
 # Remove any Edge leftovers from earlier builds
 rm -rf /etc/opt/edge /etc/yum.repos.d/microsoft-edge.repo /etc/yum.repos.d/google-chrome.repo
 
 ### ----------------------------------------------------------------------------
-### Office web app launchers (run through Chrome Flatpak, fixed IDs for pinning)
-### Icons come from /usr/share/rexel-icons (already in system_files)
+### Office web app launchers (run through Chrome Flatpak, fixed WMClass & icons)
 ### ----------------------------------------------------------------------------
 
+mkdir -p /usr/share/icons/hicolor/256x256/apps
+
 APPS=(
-  "outlook|Outlook|https://cloud.microsoft"
-  "teams|Teams|https://microsoft.com"
-  "onedrive|OneDrive|https://live.com"
-  "word|Word|https://cloud.microsoft"
-  "excel|Excel|https://cloud.microsoft"
-  "powerpoint|PowerPoint|https://cloud.microsoft"
+  "outlook|Outlook|https://office.com|chrome-outlook.office.com__mail_-Default"
+  "teams|Teams|https://microsoft.com|chrome-teams.microsoft.com__-Default"
+  "onedrive|OneDrive|https://live.com|chrome-onedrive.live.com__-Default"
+  "word|Word|https://office.com|chrome-www.office.com__launch_word-Default"
+  "excel|Excel|https://office.com|chrome-www.office.com__launch_excel-Default"
+  "powerpoint|PowerPoint|https://office.com|chrome-www.office.com__launch_powerpoint-Default"
 )
 
 for entry in "${APPS[@]}"; do
-    IFS='|' read -r id name url <<< "$entry"
+    IFS='|' read -r id name url wmclass <<< "$entry"
+    if [ -f "/usr/share/rexel-icons/${id}.png" ]; then
+        install -m 0644 "/usr/share/rexel-icons/${id}.png" "/usr/share/icons/hicolor/256x256/apps/rexel-${id}.png"
+    fi
     cat > "/usr/share/applications/rexel-${id}.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=${name}
-Exec=flatpak run --command=/app/bin/chrome com.google.Chrome --app=${url}
-Icon=/usr/share/rexel-icons/${id}.png
+Exec=flatpak run com.google.Chrome --app=${url}
+Icon=rexel-${id}
 Terminal=false
 Categories=Office;Network;
-StartupWMClass=${url#https://}
+StartupWMClass=${wmclass}
 EOF
 done
+
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
+update-desktop-database /usr/share/applications 2>/dev/null || true
+
