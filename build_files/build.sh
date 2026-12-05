@@ -192,8 +192,6 @@ WORD_URL=$(printf '%s://%s.%s.%s/' 'https' 'word' 'cloud' 'microsoft')
 EXCEL_URL=$(printf '%s://%s.%s.%s/' 'https' 'excel' 'cloud' 'microsoft')
 POWERPOINT_URL=$(printf '%s://%s.%s.%s/' 'https' 'powerpoint' 'cloud' 'microsoft')
 
-
-
 M365_POLICY=/tmp/m365_pwas.json
 cat > "$M365_POLICY" <<EOF
 {
@@ -222,23 +220,24 @@ EOF
 
 # Remove any Edge leftovers from earlier builds
 rm -rf /etc/opt/edge /etc/yum.repos.d/microsoft-edge.repo /etc/yum.repos.d/google-chrome.repo
+
 ### ----------------------------------------------------------------------------
-### Office web app launchers (fixed Chrome PWA IDs for GNOME Wayland & pinning)
+### Office web app launchers (always launch via URL, matched to PWA WMClass)
 ### ----------------------------------------------------------------------------
 
 mkdir -p /usr/share/icons/hicolor/256x256/apps
 
 APPS=(
-  "outlook|Outlook|faolnafnngnfdaknnbpnkhgohbobgegn"
-  "teams|Teams|cifhbcnohmdccbgoicgdjpfamggdegmo"
-  "onedrive|OneDrive|hiipmcpbflimhdkaapofldlodmcblbbe"
-  "word|Word|kcacilemfdgeillhkaohcmchpfjipfoc"
-  "excel|Excel|kopccclfmeiiochlfbjhmbojhdaiejge"
-  "powerpoint|PowerPoint|jimecdbnpjejallggikbmbppgahfmedd"
+  "outlook|Outlook|${OUTLOOK_URL}|faolnafnngnfdaknnbpnkhgohbobgegn"
+  "teams|Teams|${TEAMS_URL}|cifhbcnohmdccbgoicgdjpfamggdegmo"
+  "onedrive|OneDrive|${ONEDRIVE_URL}|hiipmcpbflimhdkaapofldlodmcblbbe"
+  "word|Word|${WORD_URL}|kcacilemfdgeillhkaohcmchpfjipfoc"
+  "excel|Excel|${EXCEL_URL}|kopccclfmeiiochlfbjhmbojhdaiejge"
+  "powerpoint|PowerPoint|${POWERPOINT_URL}|jimecdbnpjejallggikbmbppgahfmedd"
 )
 
 for entry in "${APPS[@]}"; do
-    IFS='|' read -r id name appid <<< "$entry"
+    IFS='|' read -r id name url appid <<< "$entry"
     if [ -f "/usr/share/rexel-icons/${id}.png" ]; then
         install -m 0644 "/usr/share/rexel-icons/${id}.png" "/usr/share/icons/hicolor/256x256/apps/rexel-${id}.png"
     fi
@@ -246,7 +245,7 @@ for entry in "${APPS[@]}"; do
 [Desktop Entry]
 Type=Application
 Name=${name}
-Exec=flatpak run com.google.Chrome --profile-directory=Default --app-id=${appid}
+Exec=flatpak run com.google.Chrome --app=${url}
 Icon=rexel-${id}
 Terminal=false
 Categories=Office;Network;
@@ -287,6 +286,3 @@ Exec=/usr/libexec/hide-chrome-flextop-pwas.sh
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
 EOF
-
-
-
