@@ -222,25 +222,23 @@ EOF
 
 # Remove any Edge leftovers from earlier builds
 rm -rf /etc/opt/edge /etc/yum.repos.d/microsoft-edge.repo /etc/yum.repos.d/google-chrome.repo
-
 ### ----------------------------------------------------------------------------
-### Office web app launchers (run through Chrome Flatpak, fixed WMClass & icons)
-### Icons come from /usr/share/rexel-icons (already in system_files)
+### Office web app launchers (fixed Chrome PWA IDs for GNOME Wayland & pinning)
 ### ----------------------------------------------------------------------------
 
 mkdir -p /usr/share/icons/hicolor/256x256/apps
 
 APPS=(
-  "outlook|Outlook|${OUTLOOK_URL}|chrome-outlook.office.com__mail_-Default"
-  "teams|Teams|${TEAMS_URL}|chrome-teams.microsoft.com__-Default"
-  "onedrive|OneDrive|${ONEDRIVE_URL}|chrome-www.office.com__launch_onedrive-Default"
-  "word|Word|${WORD_URL}|chrome-word.cloud.microsoft__-Default"
-  "excel|Excel|${EXCEL_URL}|chrome-excel.cloud.microsoft__-Default"
-  "powerpoint|PowerPoint|${POWERPOINT_URL}|chrome-powerpoint.cloud.microsoft__-Default"
+  "outlook|Outlook|faolnafnngnfdaknnbpnkhgohbobgegn"
+  "teams|Teams|cifhbcnohmdccbgoicgdjpfamggdegmo"
+  "onedrive|OneDrive|hiipmcpbflimhdkaapofldlodmcblbbe"
+  "word|Word|kcacilemfdgeillhkaohcmchpfjipfoc"
+  "excel|Excel|kopccclfmeiiochlfbjhmbojhdaiejge"
+  "powerpoint|PowerPoint|jimecdbnpjejallggikbmbppgahfmedd"
 )
 
 for entry in "${APPS[@]}"; do
-    IFS='|' read -r id name url wmclass <<< "$entry"
+    IFS='|' read -r id name appid <<< "$entry"
     if [ -f "/usr/share/rexel-icons/${id}.png" ]; then
         install -m 0644 "/usr/share/rexel-icons/${id}.png" "/usr/share/icons/hicolor/256x256/apps/rexel-${id}.png"
     fi
@@ -248,15 +246,47 @@ for entry in "${APPS[@]}"; do
 [Desktop Entry]
 Type=Application
 Name=${name}
-Exec=flatpak run com.google.Chrome --app=${url}
+Exec=flatpak run com.google.Chrome --profile-directory=Default --app-id=${appid}
 Icon=rexel-${id}
 Terminal=false
 Categories=Office;Network;
-StartupWMClass=${wmclass}
+StartupWMClass=chrome-${appid}-Default
 EOF
 done
 
 gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
 update-desktop-database /usr/share/applications 2>/dev/null || true
+
+### ----------------------------------------------------------------------------
+### Auto-hide Flatpak Chrome's broken flextop duplicate .desktop files at login
+### ----------------------------------------------------------------------------
+
+mkdir -p /usr/libexec /etc/xdg/autostart
+
+cat > /usr/libexec/hide-chrome-flextop-pwas.sh <<'EOF'
+#!/bin/bash
+APPS_DIR="$HOME/.local/share/applications"
+[ -d "$APPS_DIR" ] || exit 0
+changed=0
+for f in "$APPS_DIR"/com.google.Chrome.flextop.chrome-*-Default.desktop; do
+    [ -f "$f" ] || continue
+    if ! grep -q '^NoDisplay=true' "$f"; then
+        echo 'NoDisplay=true' >> "$f"
+        changed=1
+    fi
+done
+[ "$changed" -eq 1 ] && update-desktop-database "$APPS_DIR" 2>/dev/null || true
+EOF
+chmod 0755 /usr/libexec/hide-chrome-flextop-pwas.sh
+
+cat > /etc/xdg/autostart/hide-chrome-flextop-pwas.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Hide Duplicate Chrome PWA Launchers
+Exec=/usr/libexec/hide-chrome-flextop-pwas.sh
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+EOF
+
 
 
