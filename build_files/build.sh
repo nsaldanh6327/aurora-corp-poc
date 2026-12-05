@@ -182,18 +182,26 @@ EOF
 
 ### ----------------------------------------------------------------------------
 ### Chrome managed policies: M365 PWAs force-installed
+### Host policy dir is exposed read-only to the Flatpak via an override
 ### ----------------------------------------------------------------------------
 
+OUTLOOK_URL="https://office.com"
+TEAMS_URL="https://microsoft.com"
+ONEDRIVE_URL="https://office.com"
+WORD_URL="https://cloud.microsoft"
+EXCEL_URL="https://cloud.microsoft"
+POWERPOINT_URL="https://cloud.microsoft"
+
 M365_POLICY=/tmp/m365_pwas.json
-cat > "$M365_POLICY" <<'EOF'
+cat > "$M365_POLICY" <<EOF
 {
   "WebAppInstallForceList": [
-    {"url": "https://office.com", "fallback_app_name": "Outlook", "default_launch_container": "window", "create_desktop_shortcut": false},
-    {"url": "https://microsoft.com", "fallback_app_name": "Teams", "default_launch_container": "window", "create_desktop_shortcut": false},
-    {"url": "https://live.com", "fallback_app_name": "OneDrive", "default_launch_container": "window", "create_desktop_shortcut": false},
-    {"url": "https://office.com", "fallback_app_name": "Word", "default_launch_container": "window", "create_desktop_shortcut": false},
-    {"url": "https://office.com", "fallback_app_name": "Excel", "default_launch_container": "window", "create_desktop_shortcut": false},
-    {"url": "https://office.com", "fallback_app_name": "PowerPoint", "default_launch_container": "window", "create_desktop_shortcut": false}
+    {"url": "${OUTLOOK_URL}", "fallback_app_name": "Outlook", "default_launch_container": "window", "create_desktop_shortcut": false},
+    {"url": "${TEAMS_URL}", "fallback_app_name": "Teams", "default_launch_container": "window", "create_desktop_shortcut": false},
+    {"url": "${ONEDRIVE_URL}", "fallback_app_name": "OneDrive", "default_launch_container": "window", "create_desktop_shortcut": false},
+    {"url": "${WORD_URL}", "fallback_app_name": "Word", "default_launch_container": "window", "create_desktop_shortcut": false},
+    {"url": "${EXCEL_URL}", "fallback_app_name": "Excel", "default_launch_container": "window", "create_desktop_shortcut": false},
+    {"url": "${POWERPOINT_URL}", "fallback_app_name": "PowerPoint", "default_launch_container": "window", "create_desktop_shortcut": false}
   ]
 }
 EOF
@@ -215,17 +223,18 @@ rm -rf /etc/opt/edge /etc/yum.repos.d/microsoft-edge.repo /etc/yum.repos.d/googl
 
 ### ----------------------------------------------------------------------------
 ### Office web app launchers (run through Chrome Flatpak, fixed WMClass & icons)
+### Icons come from /usr/share/rexel-icons (already in system_files)
 ### ----------------------------------------------------------------------------
 
 mkdir -p /usr/share/icons/hicolor/256x256/apps
 
 APPS=(
-  "outlook|Outlook|https://office.com|chrome-outlook.office.com__mail_-Default"
-  "teams|Teams|https://microsoft.com|chrome-teams.microsoft.com__-Default"
-  "onedrive|OneDrive|https://live.com|chrome-onedrive.live.com__-Default"
-  "word|Word|https://office.com|chrome-www.office.com__launch_word-Default"
-  "excel|Excel|https://office.com|chrome-www.office.com__launch_excel-Default"
-  "powerpoint|PowerPoint|https://office.com|chrome-www.office.com__launch_powerpoint-Default"
+  "outlook|Outlook|${OUTLOOK_URL}|chrome-outlook.office.com__mail_-Default"
+  "teams|Teams|${TEAMS_URL}|chrome-teams.microsoft.com__-Default"
+  "onedrive|OneDrive|${ONEDRIVE_URL}|chrome-www.office.com__launch_onedrive-Default"
+  "word|Word|${WORD_URL}|chrome-word.cloud.microsoft__-Default"
+  "excel|Excel|${EXCEL_URL}|chrome-excel.cloud.microsoft__-Default"
+  "powerpoint|PowerPoint|${POWERPOINT_URL}|chrome-powerpoint.cloud.microsoft__-Default"
 )
 
 for entry in "${APPS[@]}"; do
@@ -247,4 +256,5 @@ done
 
 gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
 update-desktop-database /usr/share/applications 2>/dev/null || true
+
 
