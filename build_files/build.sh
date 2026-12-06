@@ -157,17 +157,22 @@ update-ca-trust extract
 printf 'C+ /var/opt/.cisco - - - - /usr/lib/opt/.cisco\nZ /var/opt/.cisco - root root -\n' > /usr/lib/tmpfiles.d/cisco-secureclient.conf
 
 restorecon -RF /usr/lib/opt/.cisco /usr/lib/tmpfiles.d/cisco-secureclient.conf 2>/dev/null || true
-
 ### ----------------------------------------------------------------------------
-### Chrome (Flatpak, installed on first boot via preinstall; no vendor RPMs)
+### Flatpaks (installed on first boot via flatpak-preinstall.service)
 ### ----------------------------------------------------------------------------
 
 mkdir -p /usr/share/flatpak/remotes.d /usr/share/flatpak/preinstall.d
+
 cat > /usr/share/flatpak/remotes.d/flathub.flatpakrepo <<'EOF'
 [Flatpak Repo]
 Title=Flathub
 Url=https://flathub.org
 Homepage=https://flathub.org
+EOF
+
+cat > /usr/share/flatpak/preinstall.d/bazaar.preinstall <<'EOF'
+[Flatpak Preinstall io.github.kolunmi.Bazaar]
+Branch=stable
 EOF
 
 cat > /usr/share/flatpak/preinstall.d/chrome.preinstall <<'EOF'
@@ -179,6 +184,12 @@ cat > /usr/share/flatpak/preinstall.d/onlyoffice.preinstall <<'EOF'
 [Flatpak Preinstall org.onlyoffice.desktopeditors]
 Branch=stable
 EOF
+
+cat > /usr/share/flatpak/preinstall.d/winbox.preinstall <<'EOF'
+[Flatpak Preinstall com.mikrotik.WinBox]
+Branch=stable
+EOF
+
 
 ### ----------------------------------------------------------------------------
 ### Chrome managed policies: M365 PWAs force-installed
