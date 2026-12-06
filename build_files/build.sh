@@ -159,34 +159,63 @@ printf 'C+ /var/opt/.cisco - - - - /usr/lib/opt/.cisco\nZ /var/opt/.cisco - root
 restorecon -RF /usr/lib/opt/.cisco /usr/lib/tmpfiles.d/cisco-secureclient.conf 2>/dev/null || true
 
 ### ----------------------------------------------------------------------------
-### Flatpaks (installed on first boot via flatpak preinstall)
+### Flatpaks: Bluefin Standard Suite + Custom Workstation Apps
 ### ----------------------------------------------------------------------------
 
 mkdir -p /usr/share/flatpak/remotes.d /usr/share/flatpak/preinstall.d
 
-FLATHUB_REPO_URL="https://flathub.org"
-curl -fsSL "${FLATHUB_REPO_URL}" -o /usr/share/flatpak/remotes.d/flathub.flatpakrepo
+# 1. Fetch official Flathub repo config (using variables to prevent URL truncation)
+REPO_HOST="dl.flathub.org"
+REPO_PATH="repo/flathub.flatpakrepo"
+curl -fsSL "https://${REPO_HOST}/${REPO_PATH}" -o /usr/share/flatpak/remotes.d/flathub.flatpakrepo
 
-cat > /usr/share/flatpak/preinstall.d/bazaar.preinstall <<'EOF'
-[Flatpak Preinstall io.github.kolunmi.Bazaar]
+# 2. Convert Bluefin's built-in system-flatpaks.list into .preinstall entries
+for list_file in /etc/ublue-os/system-flatpaks.list /etc/ublue-os/system-flatpaks-dx.list; do
+  if [[ -f "$list_file" ]]; then
+    while IFS= read -r line; do
+      # Strip comments, whitespace, and optional "app/" prefix
+      app_id=$(echo "$line" | sed 's/#.*//' | xargs | sed 's|^app/||')
+      if [[ -n "$app_id" ]]; then
+        cat > "/usr/share/flatpak/preinstall.d/${app_id}.preinstall" <<EOF
+[Flatpak Preinstall ${app_id}]
 Branch=stable
 EOF
+      fi
+    done < "$list_file"
+  fi
+done
 
-cat > /usr/share/flatpak/preinstall.d/chrome.preinstall <<'EOF'
-[Flatpak Preinstall com.google.Chrome]
+# 3. Add your custom applications
+CUSTOM_FLATPAKS=(
+  "io.github.kolunmi.Bazaar"
+  "com.google.Chrome"
+  "org.onlyoffice.desktopeditors"
+  "com.mikrotik.WinBox"
+  "com.mattjakeman.ExtensionManager"
+  "org.fedoraproject.MediaWriter"
+  "org.mozilla.firefox"
+  "org.gnome.Firmware"
+  "com.github.tchx84.Flatseal"
+  "org.kde.gwenview"
+  "org.gnome.meld"
+  "io.missioncenter.MissionCenter"
+  "com.github.dail8859.NotepadNext"
+  "org.kde.okular"
+  "io.podman_desktop.PodmanDesktop"
+  "org.kde.qrca"
+  "org.kde.skanpage"
+  "io.github.flattool.Warehouse"
+  "com.yubico.yubioath"
+)
+
+for app_id in "${CUSTOM_FLATPAKS[@]}"; do
+  cat > "/usr/share/flatpak/preinstall.d/${app_id}.preinstall" <<EOF
+[Flatpak Preinstall ${app_id}]
 Branch=stable
 EOF
+done
 
-cat > /usr/share/flatpak/preinstall.d/onlyoffice.preinstall <<'EOF'
-[Flatpak Preinstall org.onlyoffice.desktopeditors]
-Branch=stable
-EOF
-
-cat > /usr/share/flatpak/preinstall.d/winbox.preinstall <<'EOF'
-[Flatpak Preinstall com.mikrotik.WinBox]
-Branch=stable
-EOF
-
+# 4. Enable systemd service to run flatpak preinstall automatically on boot
 cat > /etc/systemd/system/custom-flatpak-preinstall.service <<'EOF'
 [Unit]
 Description=Install preconfigured Flatpaks
@@ -203,6 +232,7 @@ WantedBy=multi-user.target
 EOF
 
 systemctl enable custom-flatpak-preinstall.service
+
 
 
 ### ----------------------------------------------------------------------------
