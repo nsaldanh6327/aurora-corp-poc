@@ -157,18 +157,15 @@ update-ca-trust extract
 printf 'C+ /var/opt/.cisco - - - - /usr/lib/opt/.cisco\nZ /var/opt/.cisco - root root -\n' > /usr/lib/tmpfiles.d/cisco-secureclient.conf
 
 restorecon -RF /usr/lib/opt/.cisco /usr/lib/tmpfiles.d/cisco-secureclient.conf 2>/dev/null || true
+
 ### ----------------------------------------------------------------------------
-### Flatpaks (installed on first boot via flatpak-preinstall.service)
+### Flatpaks (installed on first boot via flatpak preinstall)
 ### ----------------------------------------------------------------------------
 
 mkdir -p /usr/share/flatpak/remotes.d /usr/share/flatpak/preinstall.d
 
-cat > /usr/share/flatpak/remotes.d/flathub.flatpakrepo <<'EOF'
-[Flatpak Repo]
-Title=Flathub
-Url=https://flathub.org
-Homepage=https://flathub.org
-EOF
+FLATHUB_REPO_URL="https://flathub.org"
+curl -fsSL "${FLATHUB_REPO_URL}" -o /usr/share/flatpak/remotes.d/flathub.flatpakrepo
 
 cat > /usr/share/flatpak/preinstall.d/bazaar.preinstall <<'EOF'
 [Flatpak Preinstall io.github.kolunmi.Bazaar]
@@ -189,6 +186,23 @@ cat > /usr/share/flatpak/preinstall.d/winbox.preinstall <<'EOF'
 [Flatpak Preinstall com.mikrotik.WinBox]
 Branch=stable
 EOF
+
+cat > /etc/systemd/system/custom-flatpak-preinstall.service <<'EOF'
+[Unit]
+Description=Install preconfigured Flatpaks
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flatpak preinstall -y
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl enable custom-flatpak-preinstall.service
 
 
 ### ----------------------------------------------------------------------------
