@@ -1,0 +1,15 @@
+[Unit]
+Description=Define, start and autostart libvirt default NAT network
+After=virtqemud.socket
+Wants=virtqemud.socket
+ConditionPathExists=/usr/share/libvirt/networks/default.xml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'virsh net-info default >/dev/null 2>&1 || virsh net-define /usr/share/libvirt/networks/default.xml'
+ExecStart=/bin/sh -c 'virsh net-start default 2>/dev/null || true'
+ExecStart=/bin/virsh net-autostart default
+
+[Install]
+WantedBy=multi-user.target
