@@ -28,6 +28,8 @@ retry() {
     done
 }
 
+
+
 ### ----------------------------------------------------------------------------
 ### Cisco Secure Client (RPMs from /ctx/rpms, copied in by the Containerfile)
 ### Posture RPM is downloaded from the GitHub release (too big for rpms/)
@@ -273,8 +275,7 @@ cat > /etc/flatpak/overrides/com.google.Chrome <<'EOF'
 filesystems=/etc/opt/chrome:ro;/usr/share/rexel-icons:ro
 EOF
 
-# Remove any Edge leftovers from earlier builds
-rm -rf /etc/opt/edge /etc/yum.repos.d/microsoft-edge.repo /etc/yum.repos.d/google-chrome.repo
+
 
 ### ----------------------------------------------------------------------------
 ### Office web app launchers (always launch via URL, matched to PWA WMClass)
