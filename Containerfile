@@ -17,5 +17,18 @@ RUN dnf5 install -y libvirt libvirt-daemon-kvm qemu-kvm virt-manager && \
     dnf5 clean all && \
     systemctl enable libvirtd.service
 
+# Packages: default NAT network XML is in its own subpackage
+RUN dnf5 install -y \
+      libvirt-daemon-config-network \
+      swtpm \
+      virtiofsd \
+    && dnf5 clean all
+
+# Network autostart: define/start the default network at boot
+COPY libvirt-default-net.service /usr/lib/systemd/system/libvirt-default-net.service
+RUN systemctl enable libvirt-default-net.service \
+    && systemctl enable virtqemud.socket
+
+
 
 RUN bootc container lint
