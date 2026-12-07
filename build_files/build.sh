@@ -28,6 +28,26 @@ retry() {
     done
 }
 
+### ----------------------------------------------------------------------------
+### System packages (CLI tools, libraries, services)
+### ----------------------------------------------------------------------------
+
+dnf5 install -y \
+  pam-u2f \
+  rclone \
+  hardinfo2 \
+  net-tools \
+  plocate \
+  tpm2-tools \
+  fuse-libs \
+  pcsc-lite \
+  bzip2 \
+  gcc \
+  make
+dnf5 clean all
+
+systemctl enable pcscd.socket
+systemctl enable plocate-updatedb.timer
 
 
 ### ----------------------------------------------------------------------------
@@ -208,6 +228,8 @@ CUSTOM_FLATPAKS=(
   "org.kde.skanpage"
   "io.github.flattool.Warehouse"
   "com.yubico.yubioath"
+  "org.remmina.Remmina"
+  "org.filezillaproject.Filezilla"
 )
 
 for app_id in "${CUSTOM_FLATPAKS[@]}"; do
