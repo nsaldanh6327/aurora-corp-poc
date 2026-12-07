@@ -40,6 +40,7 @@ dnf5 install -y \
   plocate \
   tpm2-tools \
   fuse-libs \
+  v4l-utils \
   pcsc-lite \
   bzip2 \
   gcc \
