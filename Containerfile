@@ -3,7 +3,7 @@ COPY build_files /
 COPY system_files /system_files
 COPY rpms /rpms
 
-FROM ghcr.io/ublue-os/bluefin-dx:stable
+FROM ghcr.io/ublue-os/aurora-dx:stable
 
 
 
