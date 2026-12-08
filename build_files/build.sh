@@ -63,10 +63,11 @@ systemctl enable plocate-updatedb.timer
 
 POSTURE_REPO="https://github.com/nsaldanh6327/aurora-corp-poc"
 POSTURE_TAG="posture-5.1.20.333"
+# sed -n '1p' reads all input (unlike head -1), so grep never gets SIGPIPE under pipefail
 POSTURE_PATH="$(curl -fsSL --retry 3 --retry-delay 30 "$POSTURE_REPO/releases/expanded_assets/$POSTURE_TAG" \
     | grep -o "href=\"/nsaldanh6327/aurora-corp-poc/releases/download/$POSTURE_TAG/[^\"]*\.rpm\"" \
     | sed -E 's/^href="//; s/"$//' \
-    | head -1)"
+    | sed -n '1p')"
 [ -n "$POSTURE_PATH" ] || { echo "ERROR: no .rpm asset found in release $POSTURE_TAG" >&2; exit 1; }
 POSTURE_URL="https://github.com$POSTURE_PATH"
 echo "Posture RPM: $POSTURE_URL"
@@ -107,8 +108,6 @@ systemctl enable vpnagentd.service
 
 ### ----------------------------------------------------------------------------
 ### Cisco Secure Client Posture Daemon (ciscod.service) systemd override
-### Allocates an in-memory PTY via script so ciscod -d runs cleanly under systemd,
-### and ensures /var/opt/cisco is populated by tmpfiles before starting.
 ### ----------------------------------------------------------------------------
 
 systemctl enable ciscod.service
@@ -150,7 +149,6 @@ mkdir -p /usr/lib/tmpfiles.d
         [ -e "$item" ] || continue
         name="$(basename "$item")"
         if [ "$name" = "cisco" ]; then
-            # Copy Cisco into writable /var/opt/cisco so vpndownloader and posture modules can write runtime/update files
             echo "C+ /var/opt/cisco - - - - /usr/lib/opt/cisco"
             echo "Z /var/opt/cisco - root root -"
         else
@@ -177,10 +175,10 @@ openssl rehash "$CISCO_CA_DIR"
 cp "$CISCO_CA_DIR"/*.pem /etc/pki/ca-trust/source/anchors/
 update-ca-trust extract
 
-# /var/opt/.cisco copied from /usr/lib/opt/.cisco so runtime writes succeed (dotfiles aren't covered by the glob above)
+# Dotfiles aren't covered by the glob above, so give /var/opt/.cisco its own tmpfiles entry
 printf 'C+ /var/opt/.cisco - - - - /usr/lib/opt/.cisco\nZ /var/opt/.cisco - root root -\n' > /usr/lib/tmpfiles.d/cisco-secureclient.conf
 
-restorecon -RF /usr/lib/opt/.cisco /usr/lib/tmpfiles.d/cisco-secureclient.conf 2>/dev/null || true
+restorecon -RF /usr/lib/opt/.cisco /usr/lib/tmpfiles.d/cisco-secureclient.conf || true
 
 ### ----------------------------------------------------------------------------
 ### Flatpaks: Aurora standard suite + Custom Workstation Apps
@@ -189,30 +187,10 @@ restorecon -RF /usr/lib/opt/.cisco /usr/lib/tmpfiles.d/cisco-secureclient.conf 2
 mkdir -p /usr/share/flatpak/remotes.d /usr/share/flatpak/preinstall.d
 
 # 1. Fetch official Flathub repo config
-REPO_HOST="dl.flathub.org"
-REPO_PATH="repo/flathub.flatpakrepo"
-curl -fsSL "https://${REPO_HOST}/${REPO_PATH}" -o /usr/share/flatpak/remotes.d/flathub.flatpakrepo
+curl -fsSL "https://dl.flathub.org/repo/flathub.flatpakrepo" -o /usr/share/flatpak/remotes.d/flathub.flatpakrepo
 
-# 2. Convert Aurora's built-in flatpak lists into .preinstall entries
-mapfile -t AURORA_LISTS < <(find /usr/share/ublue-os /etc/ublue-os -type f -name '*flatpak*.list' 2>/dev/null)
-
-if [ "${#AURORA_LISTS[@]}" -eq 0 ]; then
-  echo "WARNING: no Aurora flatpak lists found" >&2
-fi
-
-for list_file in "${AURORA_LISTS[@]}"; do
-  while IFS= read -r line; do
-    app_id=$(echo "$line" | sed 's/#.*//' | xargs | sed 's|^app/||')
-    if [[ -n "$app_id" ]]; then
-      cat > "/usr/share/flatpak/preinstall.d/${app_id}.preinstall" <<EOF
-[Flatpak Preinstall ${app_id}]
-Branch=stable
-EOF
-    fi
-  done < "$list_file"
-done
-
-# 3. Custom applications (Chrome kept for general use, Edge used for M365 PWAs)
+# 2. Custom applications (Chrome for general use, Edge for M365 PWAs)
+#    Bazaar's app ID is io.github.kolunmi.Bazaar (verify on Flathub if the ID changes)
 CUSTOM_FLATPAKS=(
   "io.github.kolunmi.Bazaar"
   "com.google.Chrome"
@@ -238,15 +216,37 @@ CUSTOM_FLATPAKS=(
   "org.filezillaproject.Filezilla"
 )
 
+# 3. Convert Aurora's built-in flatpak lists into .preinstall entries
+mapfile -t AURORA_LISTS < <(find /usr/share/ublue-os /etc/ublue-os -type f -name '*flatpak*.list' 2>/dev/null)
+
+if [ "${#AURORA_LISTS[@]}" -eq 0 ]; then
+  echo "WARNING: no Aurora flatpak lists found" >&2
+fi
+
+declare -A SEEN
+for list_file in "${AURORA_LISTS[@]}"; do
+  while IFS= read -r line; do
+    app_id=$(echo "$line" | sed 's/#.*//' | xargs | sed 's|^app/||')
+    if [[ -n "$app_id" ]]; then
+      SEEN["$app_id"]=1
+    fi
+  done < "$list_file"
+done
+
 for app_id in "${CUSTOM_FLATPAKS[@]}"; do
+  SEEN["$app_id"]=1
+done
+
+for app_id in "${!SEEN[@]}"; do
   cat > "/usr/share/flatpak/preinstall.d/${app_id}.preinstall" <<EOF
 [Flatpak Preinstall ${app_id}]
 Branch=stable
 EOF
 done
 
-# 4. Run flatpak preinstall automatically on boot
-cat > /etc/systemd/system/custom-flatpak-preinstall.service <<'EOF'
+# 4. Run flatpak preinstall on boot (unit lives in /usr so it ships with the image)
+mkdir -p /usr/lib/systemd/system
+cat > /usr/lib/systemd/system/custom-flatpak-preinstall.service <<'EOF'
 [Unit]
 Description=Install preconfigured Flatpaks
 Wants=network-online.target
@@ -262,6 +262,24 @@ WantedBy=multi-user.target
 EOF
 
 systemctl enable custom-flatpak-preinstall.service
+
+### ----------------------------------------------------------------------------
+### Dock favorites: pin Bazaar, Chrome, Edge via dconf system defaults
+### Flatpak IDs must match the exported .desktop filenames exactly.
+### Add your Aurora defaults to the list below, or the dock will show only these.
+### ----------------------------------------------------------------------------
+
+mkdir -p /etc/dconf/profile /etc/dconf/db/local.d
+if [ ! -f /etc/dconf/profile/user ]; then
+    printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user
+fi
+
+cat > /etc/dconf/db/local.d/00-rexel-favorites <<'EOF'
+[org/gnome/shell]
+favorite-apps=['io.github.kolunmi.Bazaar.desktop', 'com.google.Chrome.desktop', 'com.microsoft.Edge.desktop']
+EOF
+
+dconf update
 
 ### ----------------------------------------------------------------------------
 ### Flatpak overrides: expose host paths read-only to the sandboxes
@@ -329,6 +347,8 @@ for entry in "${APPS[@]}"; do
     IFS='|' read -r id name url <<< "$entry"
     if [ -f "/usr/share/rexel-icons/${id}.png" ]; then
         install -m 0644 "/usr/share/rexel-icons/${id}.png" "/usr/share/icons/hicolor/256x256/apps/rexel-${id}.png"
+    else
+        echo "WARNING: missing icon /usr/share/rexel-icons/${id}.png" >&2
     fi
     cat > "/usr/share/applications/rexel-${id}.desktop" <<EOF
 [Desktop Entry]
@@ -339,10 +359,11 @@ Icon=rexel-${id}
 Terminal=false
 Categories=Office;Network;
 EOF
+    desktop-file-validate "/usr/share/applications/rexel-${id}.desktop"
 done
 
-gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
-update-desktop-database /usr/share/applications 2>/dev/null || true
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor
+update-desktop-database /usr/share/applications
 
 ### ----------------------------------------------------------------------------
 ### Auto-hide Flatpak Chrome and Edge duplicate flextop .desktop files at login
@@ -363,7 +384,7 @@ for f in "$APPS_DIR"/com.google.Chrome.flextop.chrome-*-Default.desktop \
         changed=1
     fi
 done
-[ "$changed" -eq 1 ] && update-desktop-database "$APPS_DIR" 2>/dev/null || true
+[ "$changed" -eq 1 ] && update-desktop-database "$APPS_DIR" || true
 EOF
 chmod 0755 /usr/libexec/hide-chrome-flextop-pwas.sh
 
