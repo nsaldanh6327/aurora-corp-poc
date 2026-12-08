@@ -5,16 +5,9 @@ set -ouex pipefail
 cp -avf /ctx/system_files/. /
 
 ### ----------------------------------------------------------------------------
-### /opt is a symlink to /var/opt on ostree. Use a real /opt for the RPM
-### installs, then move the files into the image and restore the link.
+### Retry helper for transient network and HTTP 429 errors
 ### ----------------------------------------------------------------------------
 
-if [ -L /opt ]; then
-    rm -f /opt
-    mkdir /opt
-fi
-
-### Retry for transient network and HTTP 429 errors
 retry() {
     local n=0
     until "$@"; do
@@ -27,6 +20,16 @@ retry() {
         sleep $((n*30))
     done
 }
+
+### ----------------------------------------------------------------------------
+### /opt is a symlink to /var/opt on ostree. Use a real /opt for the RPM
+### installs, then move the files into the image and restore the link.
+### ----------------------------------------------------------------------------
+
+if [ -L /opt ]; then
+    rm -f /opt
+    mkdir /opt
+fi
 
 ### ----------------------------------------------------------------------------
 ### System packages (CLI tools, libraries, services)
@@ -49,7 +52,6 @@ dnf5 clean all
 
 systemctl enable pcscd.socket
 systemctl enable plocate-updatedb.timer
-
 
 ### ----------------------------------------------------------------------------
 ### Cisco Secure Client (RPMs from /ctx/rpms, copied in by the Containerfile)
@@ -91,7 +93,7 @@ if [ "${#VPN_RPMS[@]}" -ne 1 ]; then
     exit 1
 fi
 
-# Ensure WebKitGTK and AppIndicator libraries exist for Cisco SSO/posture UI on GNOME/Bluefin
+# WebKitGTK and AppIndicator libraries for Cisco SSO/posture UI
 dnf5 install -y webkit2gtk4.1 libappindicator-gtk3
 
 dnf5 install -y "${VPN_RPMS[@]}"
@@ -123,7 +125,6 @@ ExecStart=
 ExecStart=/usr/bin/script -q -c "/opt/cisco/secureclient/securefirewallposture/bin/ciscod -d" /dev/null
 PIDFile=
 EOF
-
 
 ### ----------------------------------------------------------------------------
 ### Move everything under /opt into the image and restore /opt -> /var/opt
@@ -176,42 +177,46 @@ openssl rehash "$CISCO_CA_DIR"
 cp "$CISCO_CA_DIR"/*.pem /etc/pki/ca-trust/source/anchors/
 update-ca-trust extract
 
-# /var/opt/.cisco -> copy from /usr/lib/opt/.cisco so runtime writes succeed (dotfiles aren't covered by the glob above)
+# /var/opt/.cisco copied from /usr/lib/opt/.cisco so runtime writes succeed (dotfiles aren't covered by the glob above)
 printf 'C+ /var/opt/.cisco - - - - /usr/lib/opt/.cisco\nZ /var/opt/.cisco - root root -\n' > /usr/lib/tmpfiles.d/cisco-secureclient.conf
 
 restorecon -RF /usr/lib/opt/.cisco /usr/lib/tmpfiles.d/cisco-secureclient.conf 2>/dev/null || true
 
 ### ----------------------------------------------------------------------------
-### Flatpaks: Bluefin Standard Suite + Custom Workstation Apps
+### Flatpaks: Aurora standard suite + Custom Workstation Apps
 ### ----------------------------------------------------------------------------
 
 mkdir -p /usr/share/flatpak/remotes.d /usr/share/flatpak/preinstall.d
 
-# 1. Fetch official Flathub repo config (using variables to prevent URL truncation)
+# 1. Fetch official Flathub repo config
 REPO_HOST="dl.flathub.org"
 REPO_PATH="repo/flathub.flatpakrepo"
 curl -fsSL "https://${REPO_HOST}/${REPO_PATH}" -o /usr/share/flatpak/remotes.d/flathub.flatpakrepo
 
-# 2. Convert Bluefin's built-in system-flatpaks.list into .preinstall entries
-for list_file in /etc/ublue-os/system-flatpaks.list /etc/ublue-os/system-flatpaks-dx.list; do
-  if [[ -f "$list_file" ]]; then
-    while IFS= read -r line; do
-      # Strip comments, whitespace, and optional "app/" prefix
-      app_id=$(echo "$line" | sed 's/#.*//' | xargs | sed 's|^app/||')
-      if [[ -n "$app_id" ]]; then
-        cat > "/usr/share/flatpak/preinstall.d/${app_id}.preinstall" <<EOF
+# 2. Convert Aurora's built-in flatpak lists into .preinstall entries
+mapfile -t AURORA_LISTS < <(find /usr/share/ublue-os /etc/ublue-os -type f -name '*flatpak*.list' 2>/dev/null)
+
+if [ "${#AURORA_LISTS[@]}" -eq 0 ]; then
+  echo "WARNING: no Aurora flatpak lists found" >&2
+fi
+
+for list_file in "${AURORA_LISTS[@]}"; do
+  while IFS= read -r line; do
+    app_id=$(echo "$line" | sed 's/#.*//' | xargs | sed 's|^app/||')
+    if [[ -n "$app_id" ]]; then
+      cat > "/usr/share/flatpak/preinstall.d/${app_id}.preinstall" <<EOF
 [Flatpak Preinstall ${app_id}]
 Branch=stable
 EOF
-      fi
-    done < "$list_file"
-  fi
+    fi
+  done < "$list_file"
 done
 
-# 3. Add your custom applications
+# 3. Custom applications (Chrome kept for general use, Edge used for M365 PWAs)
 CUSTOM_FLATPAKS=(
   "io.github.kolunmi.Bazaar"
   "com.google.Chrome"
+  "com.microsoft.Edge"
   "org.onlyoffice.desktopeditors"
   "com.mikrotik.WinBox"
   "com.mattjakeman.ExtensionManager"
@@ -240,7 +245,7 @@ Branch=stable
 EOF
 done
 
-# 4. Enable systemd service to run flatpak preinstall automatically on boot
+# 4. Run flatpak preinstall automatically on boot
 cat > /etc/systemd/system/custom-flatpak-preinstall.service <<'EOF'
 [Unit]
 Description=Install preconfigured Flatpaks
@@ -258,11 +263,24 @@ EOF
 
 systemctl enable custom-flatpak-preinstall.service
 
+### ----------------------------------------------------------------------------
+### Flatpak overrides: expose host paths read-only to the sandboxes
+### ----------------------------------------------------------------------------
 
+mkdir -p /etc/flatpak/overrides
+
+cat > /etc/flatpak/overrides/com.microsoft.Edge <<'EOF'
+[Context]
+filesystems=/etc/opt/edge:ro;/usr/share/rexel-icons:ro
+EOF
+
+cat > /etc/flatpak/overrides/com.google.Chrome <<'EOF'
+[Context]
+filesystems=/usr/share/rexel-icons:ro
+EOF
 
 ### ----------------------------------------------------------------------------
-### Chrome managed policies: M365 PWAs force-installed
-### Host policy dir is exposed read-only to the Flatpak via an override
+### Edge managed policies: M365 PWAs force-installed
 ### ----------------------------------------------------------------------------
 
 OUTLOOK_URL=$(printf '%s://%s.%s.%s/%s/' 'https' 'outlook' 'office' 'com' 'mail')
@@ -288,35 +306,27 @@ EOF
 
 python3 -m json.tool "$M365_POLICY" > /dev/null
 
-mkdir -p /etc/opt/chrome/policies/managed
-install -m 0644 "$M365_POLICY" /etc/opt/chrome/policies/managed/m365_pwas.json
+mkdir -p /etc/opt/edge/policies/managed
+install -m 0644 "$M365_POLICY" /etc/opt/edge/policies/managed/m365_pwas.json
 rm -f "$M365_POLICY"
 
-mkdir -p /etc/flatpak/overrides
-cat > /etc/flatpak/overrides/com.google.Chrome <<'EOF'
-[Context]
-filesystems=/etc/opt/chrome:ro;/usr/share/rexel-icons:ro
-EOF
-
-
-
 ### ----------------------------------------------------------------------------
-### Office web app launchers (always launch via URL, matched to PWA WMClass)
+### Office web app launchers (Edge Flatpak)
 ### ----------------------------------------------------------------------------
 
 mkdir -p /usr/share/icons/hicolor/256x256/apps
 
 APPS=(
-  "outlook|Outlook|${OUTLOOK_URL}|faolnafnngnfdaknnbpnkhgohbobgegn"
-  "teams|Teams|${TEAMS_URL}|cifhbcnohmdccbgoicgdjpfamggdegmo"
-  "onedrive|OneDrive|${ONEDRIVE_URL}|hiipmcpbflimhdkaapofldlodmcblbbe"
-  "word|Word|${WORD_URL}|kcacilemfdgeillhkaohcmchpfjipfoc"
-  "excel|Excel|${EXCEL_URL}|kopccclfmeiiochlfbjhmbojhdaiejge"
-  "powerpoint|PowerPoint|${POWERPOINT_URL}|jimecdbnpjejallggikbmbppgahfmedd"
+  "outlook|Outlook|${OUTLOOK_URL}"
+  "teams|Teams|${TEAMS_URL}"
+  "onedrive|OneDrive|${ONEDRIVE_URL}"
+  "word|Word|${WORD_URL}"
+  "excel|Excel|${EXCEL_URL}"
+  "powerpoint|PowerPoint|${POWERPOINT_URL}"
 )
 
 for entry in "${APPS[@]}"; do
-    IFS='|' read -r id name url appid <<< "$entry"
+    IFS='|' read -r id name url <<< "$entry"
     if [ -f "/usr/share/rexel-icons/${id}.png" ]; then
         install -m 0644 "/usr/share/rexel-icons/${id}.png" "/usr/share/icons/hicolor/256x256/apps/rexel-${id}.png"
     fi
@@ -324,11 +334,10 @@ for entry in "${APPS[@]}"; do
 [Desktop Entry]
 Type=Application
 Name=${name}
-Exec=flatpak run com.google.Chrome --app=${url}
+Exec=flatpak run com.microsoft.Edge --app=${url}
 Icon=rexel-${id}
 Terminal=false
 Categories=Office;Network;
-StartupWMClass=chrome-${appid}-Default
 EOF
 done
 
@@ -336,7 +345,7 @@ gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
 update-desktop-database /usr/share/applications 2>/dev/null || true
 
 ### ----------------------------------------------------------------------------
-### Auto-hide Flatpak Chrome's broken flextop duplicate .desktop files at login
+### Auto-hide Flatpak Chrome and Edge duplicate flextop .desktop files at login
 ### ----------------------------------------------------------------------------
 
 mkdir -p /usr/libexec /etc/xdg/autostart
@@ -346,7 +355,8 @@ cat > /usr/libexec/hide-chrome-flextop-pwas.sh <<'EOF'
 APPS_DIR="$HOME/.local/share/applications"
 [ -d "$APPS_DIR" ] || exit 0
 changed=0
-for f in "$APPS_DIR"/com.google.Chrome.flextop.chrome-*-Default.desktop; do
+for f in "$APPS_DIR"/com.google.Chrome.flextop.chrome-*-Default.desktop \
+         "$APPS_DIR"/com.microsoft.Edge.flextop.*.desktop; do
     [ -f "$f" ] || continue
     if ! grep -q '^NoDisplay=true' "$f"; then
         echo 'NoDisplay=true' >> "$f"
@@ -360,7 +370,7 @@ chmod 0755 /usr/libexec/hide-chrome-flextop-pwas.sh
 cat > /etc/xdg/autostart/hide-chrome-flextop-pwas.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Hide Duplicate Chrome PWA Launchers
+Name=Hide Duplicate Browser PWA Launchers
 Exec=/usr/libexec/hide-chrome-flextop-pwas.sh
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
